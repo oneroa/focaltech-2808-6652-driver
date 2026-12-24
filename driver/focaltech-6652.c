@@ -529,15 +529,24 @@ handle_captured_frame (FpiDeviceFocaltech6652 *self, const gfloat *delta)
       FtNNMatchResult result = { 0 };
       FpPrint *verify_print = NULL;
 
+      if (!ft_nn_check_quality (nn_img))
+        {
+          g_warning ("FT6652 verify: low quality frame, requesting retry");
+          fpi_device_verify_report (dev, FPI_MATCH_ERROR, NULL,
+                                    fpi_device_retry_new (FP_DEVICE_RETRY_CENTER_FINGER));
+          return;
+        }
+
       fpi_device_get_verify_data (dev, &verify_print);
       stop_polling (self);
 
       gboolean ok = ft_nn_verify (&self->match_ctx, nn_img,
                                   self->verify_templates, self->verify_count, &result) &&
                     result.matched;
-      fp_info ("FT6652 verify: matched=%d dist=%.4f agreeing=%d tta=%d/%d ncc=%.3f ori_diff=%.1f",
-               ok, result.best_distance, result.templates_below_threshold,
-               result.tta_votes, result.tta_total, result.best_ncc, result.min_orientation_diff);
+      g_warning ("FT6652 verify: matched=%d dist=%.4f agreeing=%d/%d tta=%d/%d ncc=%.3f ori_diff=%.1f",
+                 ok, result.best_distance, result.templates_below_threshold,
+                 self->verify_count, result.tta_votes, result.tta_total,
+                 result.best_ncc, result.min_orientation_diff);
 
       if (ok)
         {
@@ -556,6 +565,14 @@ handle_captured_frame (FpiDeviceFocaltech6652 *self, const gfloat *delta)
     {
       GPtrArray *prints = NULL;
       FpPrint *matched_print = NULL;
+
+      if (!ft_nn_check_quality (nn_img))
+        {
+          g_warning ("FT6652 identify: low quality frame, requesting retry");
+          fpi_device_identify_report (dev, NULL, NULL,
+                                      fpi_device_retry_new (FP_DEVICE_RETRY_CENTER_FINGER));
+          return;
+        }
 
       fpi_device_get_identify_data (dev, &prints);
       stop_polling (self);
@@ -581,9 +598,10 @@ handle_captured_frame (FpiDeviceFocaltech6652 *self, const gfloat *delta)
 
               gboolean ok = ft_nn_verify (&self->match_ctx, nn_img, templates, count, &result) &&
                             result.matched;
-              fp_info ("FT6652 identify[%u]: matched=%d dist=%.4f agreeing=%d tta=%d/%d ncc=%.3f ori_diff=%.1f",
-                       i, ok, result.best_distance, result.templates_below_threshold,
-                       result.tta_votes, result.tta_total, result.best_ncc, result.min_orientation_diff);
+              g_warning ("FT6652 identify[%u]: matched=%d dist=%.4f agreeing=%d/%d tta=%d/%d ncc=%.3f ori_diff=%.1f",
+                         i, ok, result.best_distance, result.templates_below_threshold,
+                         count, result.tta_votes, result.tta_total,
+                         result.best_ncc, result.min_orientation_diff);
               if (ok)
                 {
                   matched_print = p;
@@ -623,7 +641,21 @@ poll_timeout_cb (gpointer user_data)
     {
       self->finger_on_sensor = TRUE;
       fpi_device_report_finger_status (dev, FP_FINGER_STATUS_PRESENT);
-      handle_captured_frame (self, delta);
+
+      /* Wait 150ms for finger to settle flat on sensor and capture a crisp frame */
+      g_usleep (150000);
+      if (ft6652_capture_frame (dev, pixels, &error) &&
+          ft6652_measure_touch (self, pixels, delta))
+        {
+          handle_captured_frame (self, delta);
+        }
+      else
+        {
+          g_clear_error (&error);
+          self->finger_on_sensor = FALSE;
+          fpi_device_report_finger_status (dev, FP_FINGER_STATUS_NONE);
+        }
+
       if (self->poll_timeout_id == 0)
         return G_SOURCE_REMOVE;
     }
