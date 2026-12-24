@@ -50,7 +50,7 @@ if "dependency('opencv4'" not in s:
         "            # Link only the minimal modules needed by focaltech_6652_sift.cpp.\n"
         "            cxx = meson.get_compiler('cpp')\n"
         "            opencv_libs = []\n"
-        "            foreach m : ['opencv_core', 'opencv_imgproc', 'opencv_features', 'opencv_calib', 'opencv_imgcodecs', 'opencv_flann']\n"
+        "            foreach m : ['opencv_core', 'opencv_imgproc', 'opencv_features', 'opencv_calib', 'opencv_geometry', 'opencv_imgcodecs', 'opencv_flann']\n"
         "                opencv_libs += cxx.find_library(m, required: true)\n"
         "            endforeach\n"
         "            opencv_dep = declare_dependency(\n"
