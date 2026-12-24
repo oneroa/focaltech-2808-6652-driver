@@ -98,10 +98,12 @@ Validado com [scripts/probe_usb.py](./scripts/probe_usb.py) diretamente contra o
 
 ### Etapa 2 — Decodificação de Imagem & Detecção de Toque
 - [x] Confirmar dimensões exatas e profundidade de bits (`80×64`, `uint16` big-endian / ADC 12-bit).
-- [ ] Implementar subtração de background / calibração FPN e detecção confiável de dedo presente / removido (`9a8b`/`9a82` IRQ polling vs. leitura manual FDT).
+- [x] Implementar subtração de background / calibração FPN por mediana (`noise_std` 217.02 → 16.31) e detecção de toque.
 
 ### Etapa 3 — Driver `libfprint` & Integração no Omarchy
-- [ ] Avaliar adaptação direta do `shokerplz/ft9362-driver` (CNN matcher) ou `V8V88V8V88/libfprint` (`ft9366.c`).
-- [ ] Reverter `libfprint-ft9201-debug` para `libfprint-git` antes de empacotar.
-- [ ] Criar `PKGBUILD` local para Arch/Omarchy.
-- [ ] Testar `fprintd-enroll`, `fprintd-verify`, taxa de falsos positivos/negativos e integrar via `omarchy-setup-security-fingerprint`.
+- [x] Testado matcher CNN do `shokerplz/ft9362-driver` e descartado por colapsar embeddings entre dedos diferentes no `2808:6652` (`dist=0.0015–0.0046` tanto para dedo certo quanto errado).
+- [x] Adotado matcher **SIFT + RANSAC (OpenCV)** de `ArtuEG/fte3600-fingerprint-linux` (`driver/focaltech_6652_sift.{cpp,h}`), usando o frame `64×80` inteiro.
+- [x] Criado `packaging/PKGBUILD` (`libfprint-ft6652-git 1.94.10-8`, **753K**) com suporte ao OpenCV 5 do Arch (sem puxar `libopencv_viz`/VTK) e regra `packaging/70-focaltech-6652.rules` (desativa USB autosuspend).
+- [x] Validado no Omarchy (`omarchy-hw-fingerprint` exit 0, `omarchy-setup-security-fingerprint --terminal`):
+  - `fprintd-enroll`: **20/20** estágios sem retry (`140–506` keypoints por toque).
+  - `fprintd-verify`: `matched=1`, scores **`43/24`**, **`30/6`**, **`39/3`** (threshold `10/6` ou `12` solo).
