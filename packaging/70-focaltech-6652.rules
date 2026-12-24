@@ -1,0 +1,4 @@
+# Disable USB autosuspend for HOLTEK / FocalTech 2808:6652 (FT9362)
+# Without this rule, kernel USB autosuspend causes the bridge to disconnect
+# and re-enumerate, leading to libusb EIO (errno=5) in fprintd.
+ACTION=="add|change", SUBSYSTEM=="usb", ATTR{idVendor}=="2808", ATTR{idProduct}=="6652", TEST=="power/control", ATTR{power/control}="on"
