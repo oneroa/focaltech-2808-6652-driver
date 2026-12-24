@@ -259,12 +259,20 @@ ft6652_capture_frame (FpDevice *dev, guint16 *pixels, GError **error)
       !ft6652_read (dev, raw, FT6652_FRAME_BYTES, error))
     return FALSE;
 
-  /* Cleanup and return to idle */
-  ft6652_write_reg16 (dev, 0x9A84, 0x0020, NULL);
-  ft6652_cmd (dev, 0x5A, NULL);
-  ft6652_read_reg8 (dev, 0x80, &status, NULL);
-  ft6652_cmd (dev, 0xC0, NULL);
-  ft6652_cmd (dev, 0xA5, NULL);
+  /* Cleanup and return to idle (always pass a valid GError** to submit_sync) */
+  {
+    g_autoptr(GError) ignore_err = NULL;
+
+    ft6652_write_reg16 (dev, 0x9A84, 0x0020, &ignore_err);
+    g_clear_error (&ignore_err);
+    ft6652_cmd (dev, 0x5A, &ignore_err);
+    g_clear_error (&ignore_err);
+    ft6652_read_reg8 (dev, 0x80, &status, &ignore_err);
+    g_clear_error (&ignore_err);
+    ft6652_cmd (dev, 0xC0, &ignore_err);
+    g_clear_error (&ignore_err);
+    ft6652_cmd (dev, 0xA5, &ignore_err);
+  }
 
   for (gsize i = 0; i < FT6652_FRAME_PIXELS; i++)
     pixels[i] = ((guint16) raw[i * 2] << 8) | raw[i * 2 + 1];
