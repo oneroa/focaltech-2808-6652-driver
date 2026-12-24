@@ -495,6 +495,45 @@ handle_captured_frame (FpiDeviceFocaltech6652 *self, const gfloat *delta)
       self->verify_count = 0;
       fpi_device_verify_complete (dev, NULL);
     }
+  else if (action == FPI_DEVICE_ACTION_IDENTIFY)
+    {
+      GPtrArray *prints = NULL;
+      FpPrint *matched_print = NULL;
+
+      fpi_device_get_identify_data (dev, &prints);
+      stop_polling (self);
+
+      if (prints != NULL)
+        {
+          for (guint i = 0; i < prints->len; i++)
+            {
+              FpPrint *p = g_ptr_array_index (prints, i);
+              g_autoptr(GVariant) data = NULL;
+              g_autofree FtNNTemplate *templates = NULL;
+              int count = 0;
+              gsize raw_len = 0;
+              const uint8_t *raw = NULL;
+              FtNNMatchResult result = { 0 };
+
+              g_object_get (p, "fpi-data", &data, NULL);
+              if (data == NULL)
+                continue;
+              raw = g_variant_get_fixed_array (data, &raw_len, 1);
+              if (deserialize_templates (raw, raw_len, &templates, &count) != 0)
+                continue;
+
+              if (ft_nn_verify (&self->match_ctx, nn_img, templates, count, &result) &&
+                  result.matched)
+                {
+                  matched_print = p;
+                  break;
+                }
+            }
+        }
+
+      fpi_device_identify_report (dev, matched_print, NULL, NULL);
+      fpi_device_identify_complete (dev, NULL);
+    }
 }
 
 static gboolean
@@ -639,6 +678,21 @@ dev_verify (FpDevice *dev)
 }
 
 static void
+dev_identify (FpDevice *dev)
+{
+  FpiDeviceFocaltech6652 *self = FPI_DEVICE_FOCALTECH6652 (dev);
+  g_autoptr(GError) error = NULL;
+
+  if (!self->has_baseline && !ft6652_calibrate_fpn (self, &error))
+    {
+      fpi_device_identify_complete (dev, g_steal_pointer (&error));
+      return;
+    }
+
+  start_polling (self);
+}
+
+static void
 dev_cancel (FpDevice *dev)
 {
   FpiDeviceFocaltech6652 *self = FPI_DEVICE_FOCALTECH6652 (dev);
@@ -662,6 +716,11 @@ dev_cancel (FpDevice *dev)
       fpi_device_verify_complete (dev,
                                   fpi_device_error_new (FP_DEVICE_ERROR_GENERAL));
     }
+  else if (action == FPI_DEVICE_ACTION_IDENTIFY)
+    {
+      fpi_device_identify_complete (dev,
+                                    fpi_device_error_new (FP_DEVICE_ERROR_GENERAL));
+    }
 }
 
 static const FpIdEntry id_table[] = {
@@ -679,9 +738,24 @@ fpi_device_focaltech6652_init (FpiDeviceFocaltech6652 *self)
 }
 
 static void
+fpi_device_focaltech6652_finalize (GObject *object)
+{
+  FpiDeviceFocaltech6652 *self = FPI_DEVICE_FOCALTECH6652 (object);
+
+  stop_polling (self);
+  g_clear_pointer (&self->enroll_templates, g_free);
+  g_clear_pointer (&self->verify_templates, g_free);
+
+  G_OBJECT_CLASS (fpi_device_focaltech6652_parent_class)->finalize (object);
+}
+
+static void
 fpi_device_focaltech6652_class_init (FpiDeviceFocaltech6652Class *klass)
 {
   FpDeviceClass *dev_class = FP_DEVICE_CLASS (klass);
+  GObjectClass *object_class = G_OBJECT_CLASS (klass);
+
+  object_class->finalize = fpi_device_focaltech6652_finalize;
 
   dev_class->id = "focaltech6652";
   dev_class->full_name = "FocalTech FT9362 (2808:6652) Fingerprint Reader";
@@ -690,10 +764,13 @@ fpi_device_focaltech6652_class_init (FpiDeviceFocaltech6652Class *klass)
   dev_class->scan_type = FP_SCAN_TYPE_PRESS;
   dev_class->nr_enroll_stages = NR_ENROLL_STAGES;
   dev_class->temp_hot_seconds = -1;
+  dev_class->features = FP_DEVICE_FEATURE_VERIFY |
+                        FP_DEVICE_FEATURE_IDENTIFY;
 
   dev_class->open = dev_open;
   dev_class->close = dev_close;
   dev_class->enroll = dev_enroll;
   dev_class->verify = dev_verify;
+  dev_class->identify = dev_identify;
   dev_class->cancel = dev_cancel;
 }
