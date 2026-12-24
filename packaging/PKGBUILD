@@ -1,32 +1,32 @@
 # Maintainer: oneroa
 # Builds libfprint with the open-source focaltech6652 (2808:6652) driver
-# and the LGPL-2.1-or-later CNN matcher from shokerplz/ft9362-driver.
+# and the LGPL-2.1-or-later SIFT + RANSAC (OpenCV) matcher adapted from
+# ArtuEG/fte3600-fingerprint-linux for the 64x80 12-bit FT9362 sensor.
 #
 # Build isolated without installing:
 #   cd packaging && makepkg -s
 # Revert to stock Omarchy libfprint-git at any time:
-#   yay -S libfprint-git
+#   yay -S libfprint-git && sudo systemctl restart fprintd
 
 pkgname=libfprint-ft6652-git
 pkgver=1.94.10
-pkgrel=7
-pkgdesc="libfprint with FocalTech 2808:6652 (FT9362, Samsung Galaxy Book3) driver"
+pkgrel=8
+pkgdesc="libfprint with FocalTech 2808:6652 (FT9362, Samsung Galaxy Book3) SIFT+RANSAC driver"
 arch=('x86_64')
 url="https://gitlab.freedesktop.org/libfprint/libfprint"
 license=('LGPL-2.1-or-later')
-depends=('glib2' 'libgudev' 'libgusb' 'nss' 'openssl' 'pixman')
+depends=('glib2' 'libgudev' 'libgusb' 'nss' 'openssl' 'opencv' 'pixman')
 makedepends=('git' 'glib2-devel' 'gobject-introspection' 'meson' 'ninja')
 provides=('libfprint' 'libfprint-2.so=2-64')
 conflicts=('libfprint' 'libfprint-git' 'libfprint-ft9201')
 source=(
   "libfprint::git+https://gitlab.freedesktop.org/libfprint/libfprint.git#tag=v1.94.10"
-  "ft9362-driver::git+https://github.com/shokerplz/ft9362-driver.git"
 )
-sha256sums=('SKIP' 'SKIP')
+sha256sums=('SKIP')
 
 prepare() {
   chmod +x "$startdir/apply-driver.sh"
-  "$startdir/apply-driver.sh" "$srcdir/libfprint" "$srcdir/ft9362-driver/shared"
+  "$startdir/apply-driver.sh" "$srcdir/libfprint"
 }
 
 build() {
