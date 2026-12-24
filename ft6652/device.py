@@ -145,13 +145,13 @@ class FT6652Device:
 
         return np.frombuffer(raw, dtype=">u2").reshape((FRAME_H, FRAME_W)).copy()
 
-    def calibrate_fpn(self, n_frames: int = 4, dac: int = DEFAULT_DAC) -> tuple[np.ndarray, float]:
-        """Average n_frames empty captures into a float32 FPN baseline and return (baseline, noise_std)."""
+    def calibrate_fpn(self, n_frames: int = 5, dac: int = DEFAULT_DAC) -> tuple[np.ndarray, float]:
+        """Compute an outlier-resistant median FPN baseline across n_frames empty captures."""
         if n_frames < 1:
             raise ValueError("n_frames must be >= 1")
         stack = np.stack([self.capture_frame(dac=dac).astype(np.float32) for _ in range(n_frames)], axis=0)
-        baseline = stack.mean(axis=0)
-        noise_std = float((stack - baseline).std())
+        baseline = np.median(stack, axis=0).astype(np.float32)
+        noise_std = float(np.median(np.abs(stack - baseline)) * 1.4826)
         return baseline, noise_std
 
 
