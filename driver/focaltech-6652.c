@@ -339,28 +339,62 @@ ft6652_measure_touch (FpiDeviceFocaltech6652 *self,
   return (mean_d >= FT6652_MIN_MEAN_DELTA) && (p95_d >= FT6652_MIN_P95_DELTA);
 }
 
-/* Center-crop 80x64 FPN-subtracted frame into 76x40 float [0, 1] for CNN matcher */
+static void
+median_filter_3x3 (const gfloat *in, gfloat *out, gint h, gint w)
+{
+  gfloat win[9];
+
+  for (gint y = 0; y < h; y++)
+    {
+      for (gint x = 0; x < w; x++)
+        {
+          gint count = 0;
+          for (gint dy = -1; dy <= 1; dy++)
+            {
+              for (gint dx = -1; dx <= 1; dx++)
+                {
+                  gint ny = y + dy;
+                  gint nx = x + dx;
+                  if (ny >= 0 && ny < h && nx >= 0 && nx < w)
+                    win[count++] = in[ny * w + nx];
+                }
+            }
+          qsort (win, count, sizeof (gfloat), cmp_float);
+          out[y * w + x] = win[count / 2];
+        }
+    }
+}
+
+/* Center-crop 80x64 FPN-subtracted frame into 76x40 float [0, 1] matching ft_nn_process_raw:
+ * 3x3 median filter + 5th..95th percentile contrast stretch (ridges = bright). */
 static void
 ft6652_to_nn_input (const gfloat *delta, gfloat *nn_out)
 {
   const gint y0 = (FT6652_FRAME_H - FT_NN_INPUT_HEIGHT) / 2;
   const gint x0 = (FT6652_FRAME_W - FT_NN_INPUT_WIDTH) / 2;
-  gfloat min_v = 1e9f, max_v = -1e9f;
+  gfloat cropped[FT_NN_INPUT_SIZE];
+  gfloat filtered[FT_NN_INPUT_SIZE];
+  gfloat sorted[FT_NN_INPUT_SIZE];
 
   for (gint y = 0; y < FT_NN_INPUT_HEIGHT; y++)
-    {
-      for (gint x = 0; x < FT_NN_INPUT_WIDTH; x++)
-        {
-          gfloat v = delta[(y + y0) * FT6652_FRAME_W + (x + x0)];
-          nn_out[y * FT_NN_INPUT_WIDTH + x] = v;
-          if (v < min_v) min_v = v;
-          if (v > max_v) max_v = v;
-        }
-    }
+    for (gint x = 0; x < FT_NN_INPUT_WIDTH; x++)
+      cropped[y * FT_NN_INPUT_WIDTH + x] = delta[(y + y0) * FT6652_FRAME_W + (x + x0)];
 
-  gfloat range = (max_v > min_v) ? (max_v - min_v) : 1.0f;
+  median_filter_3x3 (cropped, filtered, FT_NN_INPUT_HEIGHT, FT_NN_INPUT_WIDTH);
+
+  memcpy (sorted, filtered, sizeof (sorted));
+  qsort (sorted, FT_NN_INPUT_SIZE, sizeof (gfloat), cmp_float);
+  gfloat p5 = sorted[(gsize) (FT_NN_INPUT_SIZE * 0.05)];
+  gfloat p95 = sorted[(gsize) (FT_NN_INPUT_SIZE * 0.95)];
+  gfloat range = (p95 > p5) ? (p95 - p5) : 1.0f;
+
   for (gint i = 0; i < FT_NN_INPUT_SIZE; i++)
-    nn_out[i] = (nn_out[i] - min_v) / range;
+    {
+      gfloat v = (filtered[i] - p5) / range;
+      if (v < 0.0f) v = 0.0f;
+      if (v > 1.0f) v = 1.0f;
+      nn_out[i] = v;
+    }
 }
 
 /* ---- Template serialization ---- */
@@ -498,9 +532,14 @@ handle_captured_frame (FpiDeviceFocaltech6652 *self, const gfloat *delta)
       fpi_device_get_verify_data (dev, &verify_print);
       stop_polling (self);
 
-      if (ft_nn_verify (&self->match_ctx, nn_img,
-                        self->verify_templates, self->verify_count, &result) &&
-          result.matched)
+      gboolean ok = ft_nn_verify (&self->match_ctx, nn_img,
+                                  self->verify_templates, self->verify_count, &result) &&
+                    result.matched;
+      fp_info ("FT6652 verify: matched=%d dist=%.4f agreeing=%d tta=%d/%d ncc=%.3f ori_diff=%.1f",
+               ok, result.best_distance, result.templates_below_threshold,
+               result.tta_votes, result.tta_total, result.best_ncc, result.min_orientation_diff);
+
+      if (ok)
         {
           fpi_device_verify_report (dev, FPI_MATCH_SUCCESS, verify_print, NULL);
         }
@@ -540,8 +579,12 @@ handle_captured_frame (FpiDeviceFocaltech6652 *self, const gfloat *delta)
               if (deserialize_templates (raw, raw_len, &templates, &count) != 0)
                 continue;
 
-              if (ft_nn_verify (&self->match_ctx, nn_img, templates, count, &result) &&
-                  result.matched)
+              gboolean ok = ft_nn_verify (&self->match_ctx, nn_img, templates, count, &result) &&
+                            result.matched;
+              fp_info ("FT6652 identify[%u]: matched=%d dist=%.4f agreeing=%d tta=%d/%d ncc=%.3f ori_diff=%.1f",
+                       i, ok, result.best_distance, result.templates_below_threshold,
+                       result.tta_votes, result.tta_total, result.best_ncc, result.min_orientation_diff);
+              if (ok)
                 {
                   matched_print = p;
                   break;
