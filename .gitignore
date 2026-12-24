@@ -18,3 +18,5 @@ build/
 pkg/
 src/
 *.pkg.tar.*
+packaging/libfprint/
+packaging/ft9362-driver/
