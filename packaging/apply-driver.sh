@@ -44,7 +44,20 @@ if "dependency('opencv4'" not in s:
     s = s.replace(
         "elif i == 'udev'",
         "elif i == 'opencv'\n"
-        "        opencv_dep = dependency('opencv4', required: true)\n"
+        "        opencv_dep = dependency('opencv4', required: false)\n"
+        "        if not opencv_dep.found()\n"
+        "            # Arch ships OpenCV 5 whose full .pc pulls in libopencv_viz (VTK).\n"
+        "            # Link only the minimal modules needed by focaltech_6652_sift.cpp.\n"
+        "            cxx = meson.get_compiler('cpp')\n"
+        "            opencv_libs = []\n"
+        "            foreach m : ['opencv_core', 'opencv_imgproc', 'opencv_features', 'opencv_calib', 'opencv_imgcodecs', 'opencv_flann']\n"
+        "                opencv_libs += cxx.find_library(m, required: true)\n"
+        "            endforeach\n"
+        "            opencv_dep = declare_dependency(\n"
+        "                dependencies: opencv_libs,\n"
+        "                include_directories: include_directories('/usr/include/opencv5'),\n"
+        "            )\n"
+        "        endif\n"
         "        optional_deps += opencv_dep\n"
         "    elif i == 'udev'",
         1,
