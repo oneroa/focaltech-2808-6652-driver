@@ -454,8 +454,8 @@ handle_captured_frame (FpiDeviceFocaltech6652 *self, const gfloat *delta)
       self->enroll_count++;
       self->enroll_stage++;
 
-      FpPrint *print = NULL;
-      fpi_device_get_enroll_data (dev, &print);
+      FpPrint *enroll_template = NULL;
+      fpi_device_get_enroll_data (dev, &enroll_template);
 
       if (self->enroll_stage >= NR_ENROLL_STAGES)
         {
@@ -465,6 +465,16 @@ handle_captured_frame (FpiDeviceFocaltech6652 *self, const gfloat *delta)
           stop_polling (self);
           serialize_templates (self->enroll_templates, self->enroll_count, &blob, &blob_len);
 
+          FpPrint *print = fp_print_new (dev);
+          fpi_print_set_type (print, FPI_PRINT_RAW);
+          fpi_print_set_device_stored (print, FALSE);
+
+          g_object_set (print,
+                        "finger", fp_print_get_finger (enroll_template),
+                        "username", fp_print_get_username (enroll_template),
+                        "description", fp_print_get_description (enroll_template),
+                        NULL);
+
           GVariant *data = g_variant_new_fixed_array (G_VARIANT_TYPE_BYTE, blob, blob_len, 1);
           g_object_set (print, "fpi-data", data, NULL);
           g_free (blob);
@@ -473,7 +483,7 @@ handle_captured_frame (FpiDeviceFocaltech6652 *self, const gfloat *delta)
           self->enroll_count = 0;
           self->enroll_stage = 0;
 
-          fpi_device_enroll_complete (dev, g_object_ref (print), NULL);
+          fpi_device_enroll_complete (dev, print, NULL);
         }
       else
         {
