@@ -1,0 +1,20 @@
+# Biometric captures & raw dumps (NEVER commit)
+*.png
+*.pgm
+*.bmp
+*.jpg
+*.jpeg
+*.raw
+*.bin
+*.pcap
+*.pcapng
+captures/
+
+# Python / Build artifacts
+.venv/
+__pycache__/
+*.pyc
+build/
+pkg/
+src/
+*.pkg.tar.*
